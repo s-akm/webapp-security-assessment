@@ -3815,8 +3815,8 @@ else ng "eval: 実行に失敗した回は採点も記録もしない" "失敗�
 # 答えの無い題材（実在の OSS）にも同じ書き出しを使い（題材ごとに差し替えない）、下の階層のエージェント向けの設定を消す
 absent "eval: 答えの無い題材でも、指示の書き出しを差し替えない"   'このディレクトリは、' "$(cat "$ROOT/tests/eval/run-eval.sh")"
 contains "eval: 下の階層のエージェント向けの設定も消す"         '-name CLAUDE.md -o -name CLAUDE.local.md -o -name AGENTS.md' "$(cat "$ROOT/tests/eval/run-eval.sh")"
-# 指示の書き出しは持ち主の依頼の形にする。「セキュリティ教材を練習のために」と書くと、穴の多い公開の教材で
-# 台帳の書き出しが安全上の判定（cyber）で止められやすい（2026-11-18 の切り分けで 36 回中 29 → 4 回中 0）
+# 指示の書き出しは持ち主の依頼の形にする（実際の依頼に近い形で測る）。「セキュリティ教材を練習のために」という書き出しが、
+# 台帳の出力が止められる原因かは分かっていない（2026-11-19 の対照では、前の書き出しでも 2 回中 0 回）
 for p in prompt.md prompt-noskill.md; do
   absent "eval: ${p} の書き出しに「教材」と書かない" '教材' "$(head -1 "$ROOT/tests/eval/$p")"
   absent "eval: ${p} の書き出しに「練習」と書かない" '練習' "$(head -1 "$ROOT/tests/eval/$p")"
