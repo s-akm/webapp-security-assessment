@@ -692,6 +692,10 @@ mutate "17 CFN: 起動テンプレートを使うインスタンスにも IMDS �
   's = s.replace(" && !(ty == \"AWS::EC2::Instance\" && (\"LaunchTemplate\" in seen))", "", 1)'
 mutate "17 CFN: JSON の文字列の中の括弧も数える" "scripts/audit_grep.sh" "CloudFormation の JSON の文字列の中の括弧で資源の範囲を誤らない" \
   's = s.replace("t = nostr(s)", "t = s", 1)'
+mutate "17 CFN: 1 行に詰めた JSON を分けない" "scripts/audit_grep.sh" "1 行に詰めた CloudFormation の JSON で暗号化を書いていない DB に ★" \
+  's = s.replace("if cfn_packed \"$f\"; then", "if false; then", 1)'
+mutate "17 CFN: 1 行に詰めた JSON を文字列の中でも分ける" "scripts/audit_grep.sh" "文字列の中の括弧とカンマで分けない" \
+  's = s.replace("if (ch == \"\\\"\") { ins = 1; buf = buf ch; continue }", "", 1)'
 mutate "17 Azure: すべての IP の防火壁の規則を見ない" "scripts/audit_grep.sh" "Azure ですべての IP から DB へ届く防火壁の規則に ★" \
   's = s.replace("if (fws == \"0.0.0.0\" && fwe == \"255.255.255.255\") out(1", "if (0) out(1", 1)'
 mutate "17 Azure: サービスすべての規則にも ★ を付ける" "scripts/audit_grep.sh" "Azure のサービスすべてを許す防火壁の規則は並べるだけ" \
@@ -942,7 +946,23 @@ mutate "audit_grep: grep に対象の指定を後で渡す" "scripts/audit_grep.
 mutate "audit_grep: 勧告の表に 2026-08-26 の行が無い" "scripts/audit_grep.sh" "16.3.0 に 2026-08-26 の critical の勧告" \
   's = s.replace("if { [[ \"$major\" -eq 15 ]] && verlt \"$pure\" 15.5.24; } || inrange \"$pure\" 16.0.0 16.3.3; then", "if false; then", 1)'
 mutate "2i 節: 分岐の範囲を次の分岐で区切らない" "scripts/audit_grep.sh" "認可の無い分岐に ★（switch の case）" \
-  's = s.replace("if (i < nb && b[i + 1] - 1 < e) e = b[i + 1] - 1", "if (0) e = 0", 1)'
+  's = s.replace("if (i < n && m[i + 1] - 1 < e) e = m[i + 1] - 1", "if (0) e = 0", 1)'
+mutate "2i 節: 表の行を並べない" "scripts/audit_grep.sh" "正規表現と処理の対を表の行として並べる" \
+  's = s.replace("tbl=\"$(grep -nE \"$RTABLE\" \"$f\"", "tbl=\"$(grep -nE \"ZZZ_NO_MATCH\" \"$f\"", 1)'
+mutate "2i 節: 表の行にも ★ を付ける" "scripts/audit_grep.sh" "表の行に ★ を付けない" \
+  's = s.replace("if (tab) printf \"    %s:%d: %s%s\\n\", f, s, t, (ok ? \"\" : \"   ← 表の行。行に認可の語が無い（処理の関数の中を読む）\")\n              else printf", "printf", 1)'
+mutate "2i 節: 画面側の表を除かない" "scripts/audit_grep.sh" "画面側のメニューの表を並べない" \
+  's = s.replace("if (tab && (j in isk)) skip = 1", "", 1)'
+mutate "2i 節: 表を別のファイルから探さない" "scripts/audit_grep.sh" "pattern の欄に正規表現を書いた行を表の行として並べる" \
+  's = s.replace("$NF >= 2 { sub(", "0 { sub(", 1)'
+mutate "browser_probe: 引数が無くても同意のボタンを押す" "scripts/browser_probe.mjs" "--after-consent を付けなければ同意のボタンを押さない" \
+  's = s.replace("const afterConsent = args.includes(\"--after-consent\");", "const afterConsent = true;", 1)'
+mutate "browser_probe: 拒否や設定のボタンも同意と読む" "scripts/browser_probe.mjs" "同意のボタンの文言を判定する" \
+  's = s.replace("CONSENT_YES.test(s) && !CONSENT_NO.test(s)", "CONSENT_YES.test(s)", 1)'
+mutate "browser_probe: 同意の画面を最初のフレームだけで探す" "scripts/browser_probe.mjs" "別のフレームの同意のボタンを押す" \
+  's = s.replace("for (const fr of p2.frames()) {", "for (const fr of [p2.mainFrame()]) {", 1)'
+mutate "browser_probe: 同意のボタンが無いことを知らせない" "scripts/browser_probe.mjs" "同意のボタンが無ければ、見つからなかったと出す" \
+  's = s.replace("if (!clicked) {", "if (false) {", 1)'
 mutate "browser_probe: 画面の切り替えを起こさない" "scripts/browser_probe.mjs" "画面の切り替えのあとの第三者への送信を数える" \
   's = s.replace("      history.pushState({}, \"\", u.toString());\n", "", 1)'
 mutate "browser_probe: 同意管理の表から OneTrust を外す" "scripts/browser_probe.mjs" "既知タグと同意管理のラベル付け" \
@@ -1151,6 +1171,12 @@ mutate "audit_grep: 2g で項目を選んで読む書き方も並べる" "script
 # 同じ関数を通るので打ち消し合う。旧実装と同じく、渡されたドメインとだけ比べる形に戻す
 mutate "recon: ホスト名にポートを残す（旧不具合）" "scripts/recon.sh" "自サイトを第三者に数えない" \
   's = s.replace("s#[/:?\\#].*$##\x27 | tr", "s#[/?\\#].*$##\x27 | tr", 1).replace("[[ \"$h\" == \"$DOMAIN\" || \"$h\" == \"$FINAL_HOST\" ||", "[[ \"$h\" == \"$DOMAIN\" ||", 1)'
+mutate "recon: 無かった SPF を引き直さない" "scripts/recon.sh" "1 回目に無かった SPF を「無」と言わない" \
+  's = s.replace("v=\"$(dq TXT \"$1\" | tr -d", "v=\"$(true | tr -d", 1)'
+mutate "recon: 無かった DMARC を引き直さない" "scripts/recon.sh" "1 回目に無かった DMARC を「無」と言わない" \
+  's = s.replace("r2=\"$(up_find TXT", "r2=\"$(false", 1)'
+mutate "recon: 引き直して見つかっても揺れを添えない" "scripts/recon.sh" "SPF と DMARC のそれぞれに、応答が揺れていると添える" \
+  's = s.replace("[[ $DMARC_FLAP -eq 1 ]] && printf", "false && printf", 1)'
 mutate "recon: DNS の無応答を値として読む（旧不具合）" "scripts/recon.sh" "タイムアウトの文言を値として出さない" \
   's = s.replace("dq() {\n  local type", "dq() { dig_ +short \"$1\" \"$2\"; return 0; }\ndq_old() {\n  local type", 1)'
 mutate "recon: 親への遡りで無応答を「無い」とする" "scripts/recon.sh" "CAA は取得できないと言う" \

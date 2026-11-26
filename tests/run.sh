@@ -1156,6 +1156,10 @@ absent   "audit_grep[17]: CloudFormation で正しく作った資源を並べな
 absent   "audit_grep[17]: CloudFormation の Aurora の DB インスタンスを数えない" "AuroraWriter" "$IC17"
 absent   "audit_grep[17]: CloudFormation で起動テンプレートを使うインスタンスに IMDS を求めない" "Worker:" "$IC17"
 absent   "audit_grep[17]: CloudFormation で全項目を書いた JSON の DB を並べない" "Vault" "$IC17"
+# 資源を 1 行に詰めた JSON（packed.json）。行を分けてから読み、元の行番号（1）で出す。文字列の中の { } , では分けない
+starred  "audit_grep[17]: 1 行に詰めた CloudFormation の JSON で暗号化を書いていない DB に ★" 'cfn/packed.json:1:"NoticeDb":{   （1 行に詰めた JSON を分けて読んだ）   ← StorageEncrypted が無い' "$IC17"
+starred  "audit_grep[17]: 1 行に詰めた CloudFormation の JSON でメタデータの方式を書いていないインスタンスに ★" 'cfn/packed.json:1:"NoticeQueueHost":{' "$IC17"
+absent   "audit_grep[17]: 1 行に詰めた CloudFormation の JSON で全項目を書いた DB を並べない（文字列の中の括弧とカンマで分けない）" "NoticeVault" "$IC17"
 contains "audit_grep[17]: CloudFormation で公開アクセスのブロックを false にした行を並べる" "cfn/stack.yaml:52:" "$IC17"
 contains "audit_grep[17]: CloudFormation の公開の ACL を並べる" "cfn/stack.yaml:50:" "$IC17"
 starred  "audit_grep[17]: Azure ですべての IP から DB へ届く防火壁の規則に ★" '"azurerm_mssql_firewall_rule" "all"' "$IC17"
@@ -2537,6 +2541,18 @@ for (const [p, want] of [
 console.log(bad === 0 ? "ALL OK" : `${bad} 件失敗`);
 NODE
 )"
+  # 同意のボタンの文言の判定。拒否・設定・必要なものだけ、の側を同意と取り違えない
+  CL="$(node - "$SKILL/scripts/browser_probe.mjs" <<'NODE' 2>&1 || true
+import { pathToFileURL } from "node:url";
+const { isConsentLabel } = await import(pathToFileURL(process.argv[2]).href);
+const yes = ["同意する", "すべて同意する", "許可", "Accept all", "I agree", "Allow all cookies", "OK", "承諾して閉じる"];
+const no = ["拒否する", "同意しない", "Cookie の設定", "必要な Cookie のみ許可", "Reject all", "Manage preferences", "Accept only necessary", "プライバシーポリシー", "", "詳細を見る", "Learn more", "同意について長い説明が書かれている、ボタンではない段落の文章がここに入っている場合"];
+const bad = [...yes.filter((s) => !isConsentLabel(s)).map((s) => "同意と読めない: " + s), ...no.filter((s) => isConsentLabel(s)).map((s) => "同意と取り違えた: " + s)];
+console.log(bad.length ? bad.join("\n") : "ALL OK");
+NODE
+)"
+  if grep '^ALL OK$' <<<"$CL" >/dev/null; then ok "browser_probe: 同意のボタンの文言を判定する（同意 8 例・それ以外 12 例）"
+  else ng "browser_probe: 同意のボタンの文言を判定する" "$CL"; fi
   if grep '^ALL OK$' <<<"$CJ" >/dev/null; then ok "browser_probe: CSP を実際に適用される指令で判定する（18 例）"
   else ng "browser_probe: CSP を実際に適用される指令で判定する" "$CJ"; fi
 else
@@ -2745,6 +2761,16 @@ else
     contains "recon[DNS一部無応答]: 配信用サブドメインは取得できないと言う" "send.partial.test 以降: （取得できない" "$R9"
     contains "recon[DNS一部無応答]: DKIM は取得できないと言う"    "resend._domainkey 以降: （取得できない" "$R9"
     absent   "recon[DNS一部無応答]: タイムアウトの文言を値として出さない" ";;" "$R9"
+    # 応答が揺れるとき（権威サーバーの間で内容がそろっていない）。1 回目に無くても、引き直してあれば「無」と言わず、揺れていると添える。
+    # 何度引いても無い名前（example.test の SPF）は、上の R3 のとおり「無」のまま
+    R11="$(RECON_DNS="127.0.0.1:$DPORT" bash "$SKILL/scripts/recon.sh" "http://flap.test:1" 2>&1 || true)"
+    contains "recon[DNS揺れ]: 引き直して見つかった SPF を「有」と出す"     "[有] SPF（組織のドメイン flap.test）: v=spf1" "$R11"
+    absent   "recon[DNS揺れ]: 1 回目に無かった SPF を「無」と言わない"     "[無] SPF"                "$R11"
+    contains "recon[DNS揺れ]: 引き直して見つかった DMARC を「有」と出す"   "[有] DMARC : v=DMARC1; p=quarantine" "$R11"
+    absent   "recon[DNS揺れ]: 1 回目に無かった DMARC を「無」と言わない"   "[無] DMARC"              "$R11"
+    if [[ "$(grep -c '応答が揺れている' <<<"$R11")" -eq 2 ]]; then ok "recon[DNS揺れ]: SPF と DMARC のそれぞれに、応答が揺れていると添える"
+    else ng "recon[DNS揺れ]: SPF と DMARC のそれぞれに、応答が揺れていると添える" "$(grep -c '応答が揺れている' <<<"$R11") 件"; fi
+    absent   "recon[DNS揺れ]: 何度引いてもある設定には、揺れていると添えない" "応答が揺れている"       "$R4"
     # 受け口そのものに届かないとき（誰も待っていないポート）。最初の失敗で打ち切る
     R10="$(RECON_DNS="127.0.0.1:1" bash "$SKILL/scripts/recon.sh" "http://example.test:1" 2>&1 || true)"
     contains "recon[DNS不達]: 応答しないと言う"                   "DNS が応答しない"        "$R10"
@@ -2776,6 +2802,18 @@ else
     PCMP1="$(printf '%s\n' "$PCMP" | sed -n '/1\. 同意前の第三者送信/,/1b\./p')"
     contains "browser_probe[実地]: 外部の同意管理の配信元を並べる"               "cmp.localhost" "$PCMP1"
     absent   "browser_probe[実地]: 同意の前に止めている計測タグを並べない"       "127.0.0.1"     "$PCMP1"
+    # 同意したあとの送信（--after-consent）。正しく作られている側は、同意の前は送らず、同意のボタンを押したあとに計測タグ（127.0.0.1）を読み込む
+    PAC="$(node "$SKILL/scripts/browser_probe.mjs" --after-consent "http://localhost:$PORT/clean" 2>&1 || true)"
+    PAC7="$(printf '%s\n' "$PAC" | sed -n '/=== 7\. 同意したあとの第三者送信/,/=== 完了/p')"
+    contains "browser_probe[実地]: 同意のボタンを押したあとに増えた第三者送信を並べる" "127.0.0.1" "$PAC7"
+    absent   "browser_probe[実地]: 同意の前の節には、同意のあとの送信を混ぜない" "127.0.0.1" "$(printf '%s\n' "$PAC" | sed -n '/1\. 同意前の第三者送信/,/1b\./p')"
+    absent   "browser_probe[実地]: --after-consent を付けなければ同意のボタンを押さない" "同意したあとの第三者送信" "$(node "$SKILL/scripts/browser_probe.mjs" "http://localhost:$PORT/clean" 2>&1 || true)"
+    # 同意の画面を別のフレームに出す構成。「設定」「拒否」を押さず、「同意」を押す
+    PACF="$(node "$SKILL/scripts/browser_probe.mjs" --after-consent "http://site.localhost:$PORT/cmp-banner" 2>&1 | sed -n '/=== 7\. 同意したあとの第三者送信/,/=== 完了/p' || true)"
+    contains "browser_probe[実地]: 別のフレームの同意のボタンを押す（設定・拒否は押さない）" "押したボタン: 「すべて同意する」" "$PACF"
+    contains "browser_probe[実地]: 別のフレームで同意したあとの送信を並べる" "127.0.0.1" "$PACF"
+    # 同意のボタンが無いページでは、押さずにその旨を出す
+    contains "browser_probe[実地]: 同意のボタンが無ければ、見つからなかったと出す" "同意のボタンが見つからなかった" "$(node "$SKILL/scripts/browser_probe.mjs" --after-consent "http://site.localhost:$PORT/cmp-external" 2>&1 || true)"
     # 画面遷移を JavaScript で行う構成。最初の読み込みでは送らず、画面の切り替えのたびに送るものを別に数える
     PSPA="$(node "$SKILL/scripts/browser_probe.mjs" "http://localhost:$PORT/spa" 2>&1 || true)"
     if grep -F '127.0.0.1' <<<"$(printf '%s\n' "$PSPA" | sed -n '/画面の切り替え（history.pushState）のあとに送られたもの/,/^$/p')" >/dev/null; then
@@ -3307,6 +3345,15 @@ contains "audit_grep[2i]: 認可のある分岐は ★ なしで並べる（Lamb
 contains "audit_grep[2i]: 認可の無い分岐に ★（Lambda の event.path）"           "★ lambda.js:7:"   "$S2I"
 contains "audit_grep[2i]: 認可の無い分岐に ★（switch の case）"                 "★ deno.ts:4:"     "$S2I"
 contains "audit_grep[2i]: 認可のある case は ★ なしで並べる"                     "    deno.ts:6:"    "$S2I"
+# パスと処理の対を表に並べてルーターの部品に渡す書き方（gateway/routes.ts。入口の gateway/index.ts とは別のファイル）。
+# 表の行として並べ、★ は付けない。値が文字列の対（転送先）と、画面側のメニューの表は並べない
+contains "audit_grep[2i]: 表の行に認可の語が無ければ、その旨を付けて並べる（\"GET /x\" の形のキー）" "    gateway/routes.ts:7: 'POST /orders/export': exportOrders,   ← 表の行。行に認可の語が無い" "$S2I"
+absent   "audit_grep[2i]: 表の行に ★ を付けない" "★ gateway/routes.ts" "$S2I"
+absent   "audit_grep[2i]: 認可の語のある表の行に、認可が無い旨を付けない" "requireSession(listOrders),   ←" "$S2I"
+contains "audit_grep[2i]: 正規表現と処理の対を表の行として並べる" "gateway/routes.ts:12:" "$S2I"
+contains "audit_grep[2i]: pattern の欄に正規表現を書いた行を表の行として並べる" "gateway/routes.ts:13:" "$S2I"
+absent   "audit_grep[2i]: 値が文字列の対（転送先の表）を並べない" "gateway/routes.ts:8:" "$S2I"
+absent   "audit_grep[2i]: 画面側のメニューの表を並べない" "label" "$S2I"
 
 # ★ の一覧。節に散らばった ★ を最後に集め、節の番号を付ける。説明文の ★ は数えない
 contains "audit_grep[★一覧]: 最後に ★ を集めて出す"                "=== ★ の一覧"                   "$SSTAR"

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // browser_probe.mjs — ブラウザで実際に読み込んで、curl では見えないものを取る（読み取り専用）
 //
-//   使い方: node browser_probe.mjs <https://example.com> [追加パス...]
+//   使い方: node browser_probe.mjs [--after-consent] <https://example.com> [追加パス...]
 //
 // 取得するもの:
 //   1. 同意前の第三者送信（Cookie を持たない素の訪問で、どこへ何が飛ぶか）と、
@@ -13,6 +13,8 @@
 //
 // 対象システムの状態は変えない。GET のみで、フォームの送信もクリックもしない。
 // 同意バナーには触れないため、「同意前の状態」がそのまま観測できる。
+// --after-consent を付けたときだけ、最後に別の素の訪問を開き、同意のボタンを 1 回押して、そのあとに増えた第三者送信を並べる
+// （公表している送信先の一覧と突き合わせるため。同意の記録が相手の側に 1 件残りうるので、既定では押さない）。
 //
 // 依存: Node.js 20 以降と Playwright（1.63）。**評価対象のリポジトリには入れない**
 // （package.json と lock を書き換えてしまう）。導入の手順は INSTALL を参照。
@@ -172,8 +174,17 @@ export function safeUrl(u) {
   } catch { return "（URL として読めない）"; }
 }
 
+// 同意のボタンの文言か。拒否・設定・必要なものだけ、の側は押さない（同意したあとの送信を見るため）
+const CONSENT_YES = /同意|承諾|許可|受け入れ|了承|accept|agree|allow|got it|^\s*ok\s*$/i;
+const CONSENT_NO = /拒否|しない|設定|詳細|選択|必要な|のみ|reject|decline|deny|refuse|settings|manage|customi[sz]e|preferences|necessary|only|learn more|policy|ポリシー/i;
+export function isConsentLabel(text) {
+  const s = String(text || "").trim();
+  return s.length > 0 && s.length <= 40 && CONSENT_YES.test(s) && !CONSENT_NO.test(s);
+}
+
 function usage() {
-  console.error("使い方: node browser_probe.mjs <https://example.com> [追加で開くパス...]");
+  console.error("使い方: node browser_probe.mjs [--after-consent] <https://example.com> [追加で開くパス...]");
+  console.error("  --after-consent  最後に同意のボタンを 1 回押し、そのあとに増えた第三者送信を並べる（既定では押さない）");
   console.error("");
   console.error(`依存: Node.js ${NODE_MIN} 以降と Playwright ${PW_VERSION}`);
   for (const l of INSTALL) console.error(l ? `  ${l}` : "");
@@ -191,13 +202,16 @@ async function loadPlaywright() {
 // 直接実行されたときだけ動かす。import しても副作用が起きないようにするため。
 // こうしておくと、TAGS や judgeCsp のような部品を検査から読み込める。
 async function main() {
-  const raw = process.argv[2];
+  const args = process.argv.slice(2);
+  const afterConsent = args.includes("--after-consent");
+  const rest = args.filter((a) => a !== "--after-consent");
+  const raw = rest[0];
   if (!raw) { usage(); process.exit(1); }
   const base = raw.replace(/\/$/, "");
   let host;
   try { host = new URL(base).hostname; }
   catch { console.error(`URL として読めない: ${raw}`); usage(); process.exit(1); }
-  const paths = process.argv.slice(3);
+  const paths = rest.slice(1);
 
   const major = Number(process.versions.node.split(".")[0]);
   if (major < NODE_MIN) {
@@ -221,7 +235,7 @@ async function main() {
   // 途中で投げても（ページが自分で移動して評価の文脈が消えた、など）ブラウザを閉じ、どこまで取れたかを出す。
   // 以前は後始末が無く、途中で投げると残りの節が黙って消え、ブラウザの処理も残った
   try {
-    await probe(browser, base, host, paths);
+    await probe(browser, base, host, paths, afterConsent);
   } catch (e) {
     console.log("");
     console.log(`途中で失敗した: ${clean(e.message).split("\n")[0].slice(0, 200)}`);
@@ -232,7 +246,7 @@ async function main() {
   }
 }
 
-async function probe(browser, base, host, paths) {
+async function probe(browser, base, host, paths, afterConsent = false) {
   const hr = (s) => console.log(`\n=== ${s} ===`);
   // 自ドメインとそのサブドメインを「第三者ではない」とみなす。転送された先（www から apex など）の
   // ホストも自サイトに含める（recon.sh と同じ）。転送先は読み込みが終わるまで分からないので、
@@ -535,6 +549,56 @@ async function probe(browser, base, host, paths) {
     console.log("");
     console.log("  ※ 開発用ルートの期待値は 404 か 403。認証が要る画面はリダイレクト先を見る");
     console.log("  ※ 個人情報が出る画面に no-store が無ければ、戻るボタンで再表示される（09 の 6 節）");
+  }
+
+  // --------------------------------------------------------------------------
+  // 同意したあとの送信。上の節を乱さないよう、別の素の訪問で行う。押すのは同意のボタン 1 回だけで、フォームの送信はしない
+  if (afterConsent) {
+    hr("7. 同意したあとの第三者送信（--after-consent）");
+    const ctx2 = await browser.newContext();
+    try {
+      const p2 = await ctx2.newPage();
+      const seen2 = new Map();
+      p2.on("request", (req) => {
+        try { const h = new URL(req.url()).hostname; seen2.set(h, (seen2.get(h) || 0) + 1); } catch { /* 無視 */ }
+      });
+      await p2.goto(base, { waitUntil: "networkidle", timeout: idleMs }).catch(() => {});
+      await p2.waitForTimeout(3000);
+      const before2 = new Map(seen2);
+      // 同意管理の画面は別のフレームに出ることがあるので、全フレームから探す。見えているものだけを押す
+      let clicked = "";
+      for (const fr of p2.frames()) {
+        const cands = fr.locator('button, [role="button"], a, input[type="button"], input[type="submit"]');
+        const n = Math.min(await cands.count().catch(() => 0), 200);
+        for (let i = 0; i < n && !clicked; i++) {
+          const el = cands.nth(i);
+          const label = await el.evaluate((e) => (e.innerText || e.value || e.getAttribute("aria-label") || "")).catch(() => "");
+          if (!isConsentLabel(label) || !(await el.isVisible().catch(() => false))) continue;
+          await el.click({ timeout: 5000 }).then(() => { clicked = clean(label).trim().slice(0, 40); }).catch(() => {});
+        }
+        if (clicked) break;
+      }
+      if (!clicked) {
+        console.log("  同意のボタンが見つからなかった（文言が違う・画像のボタン・遅れて出るバナーなど）。09 の手順で、手で同意して確かめる");
+      } else {
+        await p2.waitForLoadState("networkidle", { timeout: 15000 }).catch(() => {});
+        await p2.waitForTimeout(3000);
+        console.log(`  押したボタン: 「${clicked}」`);
+        const after2 = [...seen2.entries()]
+          .filter(([h, n]) => !isOwn(h) && n > (before2.get(h) || 0))
+          .map(([h, n]) => [h, n - (before2.get(h) || 0)])
+          .sort((a, b) => b[1] - a[1]);
+        if (after2.length === 0) {
+          console.log("  同意のあとに増えた第三者への送信は観測されなかった");
+        } else {
+          for (const [h, n] of after2) console.log(`  ${String(n).padStart(3)} 件  ${h.padEnd(30)} ${tagOf(h) || cmpOf(h)}`);
+          console.log("  ※ 同意のあとに送る先。公表している送信先の一覧（08 の 2・3 節）と突き合わせ、一覧に無い先があれば指摘の候補になる");
+        }
+        console.log("  ※ ボタンを押したので、同意の記録が相手の側（同意管理サービス）に 1 件残ることがある");
+      }
+    } finally {
+      await ctx2.close().catch(() => {});
+    }
   }
 
   if (consoleErrors.length > 0) {

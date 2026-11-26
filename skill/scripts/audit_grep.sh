@@ -1184,29 +1184,59 @@ hr "2i. 単一の入口の中での分岐（Workers の fetch・Deno.serve・Lam
 # パスを比べる行を分岐として並べ、その分岐の中（次の分岐の手前まで。最大 8 行）に認可の語が無ければ ★ を付ける
 ENTRY='export[[:space:]]+default[[:space:]]*\{|async[[:space:]]+fetch[[:space:]]*\(|addEventListener\([[:space:]]*["'"'"']fetch|Deno\.serve|exports\.handler[[:space:]]*=|export[[:space:]]+(const|async[[:space:]]+function|function)[[:space:]]+handler'
 BRANCH='(pathname|rawPath|event\.path|routeKey|event\.resource)[[:space:]]*(===|==|!==|!=)|(pathname|rawPath|event\.path)\.(startsWith|match|includes|test)\(|case[[:space:]]+["'"'"'`]/|(new[[:space:]]+URLPattern)\('
+# パスと処理の対を、表（オブジェクト・配列・Map）に並べてルーターの部品に渡す書き方。行の頭がパスの文字列（"GET /x" の形も含む）か
+# ^ で始まる正規表現で、その後ろに処理（名前・関数・オブジェクト）が続く行と、path・pattern・route の欄にパスか正規表現を書いた行を、表の行として並べる。
+# 値が文字列の対（転送先の表など）は数えない。処理は別の関数にあるので、行に認可の語が無くても ★ は付けない
+RTABLE='^[[:space:]]*[[{]?[[:space:]]*["'"'"'`]((GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|ALL|ANY)[[:space:]]+)?/[^"'"'"'`]*["'"'"'`][[:space:]]*[:,][[:space:]]*[[{(A-Za-z_$]'
+RTABLE="$RTABLE"'|^[[:space:]]*[[{]?[[:space:]]*/\^.*/[a-z]*[[:space:]]*,[[:space:]]*[[{(A-Za-z_$]'
+RTABLE="$RTABLE"'|(^|[{,[:space:]])(path|pattern|route|pathname)[[:space:]]*:[[:space:]]*(["'"'"'`]/|/\^|new[[:space:]]+(RegExp|URLPattern)\()'
+# 画面側のルーターやメニュー、開発用の転送の表は、サーバーの処理の表ではないので並べない
+RTABLE_SKIP='component[[:space:]]*:|element[[:space:]]*:|redirect[[:space:]]*:|label[[:space:]]*:|title[[:space:]]*:|icon[[:space:]]*:|children[[:space:]]*:|lazy\(|target[[:space:]]*:|changeOrigin'
+# 表を入口とは別のファイルに置く構成も拾う。サーバーの入口（fetch・Deno.serve・Lambda の handler）があるリポジトリで、表の行が 2 行以上あるファイル
+SERVER_ENTRY='async[[:space:]]+fetch[[:space:]]*\(|addEventListener\([[:space:]]*["'"'"']fetch|Deno\.serve|exports\.handler[[:space:]]*=|export[[:space:]]+(const|async[[:space:]]+function|function)[[:space:]]+handler'
 {
-  grep -rlE "${EXA[@]}" "$ENTRY" --include='*.ts' --include='*.js' --include='*.mjs' . 2>/dev/null | sed 's|^\./||' \
-    | grep -vE '(^|/)(test|tests|__tests__|spec)/|\.(test|spec)\.[a-z]+$' | sort \
+  {
+    grep -rlE "${EXA[@]}" "$ENTRY" --include='*.ts' --include='*.js' --include='*.mjs' . 2>/dev/null
+    if grep -rqE "${EXA[@]}" "$SERVER_ENTRY" --include='*.ts' --include='*.js' --include='*.mjs' . 2>/dev/null; then
+      grep -rcE "${EXA[@]}" "$RTABLE" --include='*.ts' --include='*.js' --include='*.mjs' . 2>/dev/null | LC_ALL=C awk -F: '$NF >= 2 { sub(/:[0-9]+$/, ""); print }'
+    fi
+  } | sed 's|^\./||' \
+    | grep -vE '(^|/)(test|tests|__tests__|spec)/|\.(test|spec)\.[a-z]+$' | sort -u \
     | while IFS= read -r f; do
         grep -nE "$BRANCH" "$f" 2>/dev/null | cut -d: -f1 | tr '\n' ' ' > "$HF_LIST.br"
-        [[ -s "$HF_LIST.br" ]] || continue
+        tbl="$(grep -nE "$RTABLE" "$f" 2>/dev/null | grep -vE '^[0-9]+:[[:space:]]*(//|\*|/\*)' | cut -d: -f1 | tr '\n' ' ')"
+        [[ -s "$HF_LIST.br" || -n "$tbl" ]] || continue
         # 認可の語のある行の番号は grep で求める（表の正規表現は awk では解釈が違う）
         gl="$(grep -nE "$GUARD" "$f" 2>/dev/null | cut -d: -f1 | tr '\n' ' ')"
-        LC_ALL=C awk -v f="$f" -v gls="$gl" -v brs="$(cat "$HF_LIST.br")" '
-          BEGIN { nb = split(brs, b, " "); ng = split(gls, gg, " "); for (k = 1; k <= ng; k++) isg[gg[k] + 0] = 1 }
+        sk="$(grep -nE "$RTABLE_SKIP" "$f" 2>/dev/null | cut -d: -f1 | tr '\n' ' ')"
+        LC_ALL=C awk -v f="$f" -v gls="$gl" -v brs="$(cat "$HF_LIST.br")" -v tbs="$tbl" -v sks="$sk" '
+          BEGIN {
+            nb = split(brs, b, " "); ng = split(gls, gg, " "); for (k = 1; k <= ng; k++) isg[gg[k] + 0] = 1
+            for (k = 1; k <= nb; k++) isb[b[k] + 0] = 1
+            nt = split(tbs, tb, " "); for (k = 1; k <= nt; k++) if (!((tb[k] + 0) in isb)) ist[tb[k] + 0] = 1
+            ns = split(sks, ss, " "); for (k = 1; k <= ns; k++) isk[ss[k] + 0] = 1
+          }
           { line[NR] = $0 }
           END {
-            for (i = 1; i <= nb; i++) {
-              s = b[i] + 0; e = s + 8; if (i < nb && b[i + 1] - 1 < e) e = b[i + 1] - 1
-              ok = 0; for (j = s; j <= e && j <= NR; j++) if (j in isg) ok = 1
+            # 分岐と表の行を、行の順に 1 本の並びにする
+            n = 0; for (j = 1; j <= NR; j++) if ((j in isb) || (j in ist)) m[++n] = j
+            for (i = 1; i <= n; i++) {
+              s = m[i]; tab = (s in ist)
+              # 範囲は次の分岐・表の行の手前まで。分岐は最大 8 行、表の行は最大 3 行
+              e = s + (tab ? 3 : 8); if (i < n && m[i + 1] - 1 < e) e = m[i + 1] - 1
+              ok = 0; skip = 0
+              for (j = s; j <= e && j <= NR; j++) { if (j in isg) ok = 1; if (tab && (j in isk)) skip = 1 }
+              if (skip) continue
               t = line[s]; sub(/^[ \t]+/, "", t); if (length(t) > 140) t = substr(t, 1, 140) "…"
-              printf "  %s%s:%d: %s\n", (ok ? "  " : "★ "), f, s, t
+              if (tab) printf "    %s:%d: %s%s\n", f, s, t, (ok ? "" : "   ← 表の行。行に認可の語が無い（処理の関数の中を読む）")
+              else printf "  %s%s:%d: %s\n", (ok ? "  " : "★ "), f, s, t
             }
           }' "$f"
       done
 } | mask | lim 30 | show
 echo "  ※ ★ は、分岐の中に認可の語が見当たらない。入口の前段（共通の関数や、入口の先頭）で認可していないかを 1 本ずつ読む"
 echo "    入口の先頭で一律に認可し、公開の分岐だけを先に返す書き方なら問題ない。分岐の数そのものが、この構成のハンドラの数になる"
+echo "    パスと処理の対を表に並べてルーターの部品に渡す書き方は、表の行として並べる（★ は付けない）。認可が処理の関数の中にあるかを、行ごとに読む"
 
 hr "2e. ディレクトリ一覧の公開（枠組み・サーバーの設定を問わず）"
 # 一覧の公開は、アプリのコードにも、Web サーバーやコンテナの設定にも書かれる。書き方の表で横断して拾う。
@@ -2423,14 +2453,15 @@ if [[ -n "$iac" ]]; then
     # 0.0.0.0〜0.0.0.0 なら Azure のサービスすべて（ほかの利用者の契約のものを含む。Microsoft の資料）から届く。
     # Azure Storage と Google Cloud は保管データを常に暗号化する（各社の資料）ので、暗号化の書き漏れは数えない
     # CloudFormation の資源ごとに、書いていない項目を探す（13 の 3-1・3-3・3-5）。YAML は Resources: の下の字下げで、
-    # JSON は "Resources" の中の { } の深さで資源の範囲を区切る（完全な解析はしない。1 行に詰めた JSON は区切れない）。
+    # JSON は "Resources" の中の { } の深さで資源の範囲を区切る（完全な解析はしない）。資源を 1 行に詰めた JSON は、
+    # 文字列の外の { } , で行を分けてから同じ処理に渡す（cfn_unpack。元の行番号を行の頭に付けて運ぶ）。
     # 既定は AWS の公式の資料による: AWS::RDS::DBInstance の StorageEncrypted は書かなければ暗号化しない。PubliclyAccessible は、
     # DBSubnetGroupName を書かないか default なら Aurora でない DB で true（RDS の CreateDBInstance）。DeletionProtection は既定で無効。
     # EC2 の MetadataOptions の HttpTokens は、AMI とアカウントの設定で決まる（optional になりうる）。
     # Aurora の DB インスタンス（DBClusterIdentifier・aurora のエンジン）は、暗号化と削除の保護をクラスタで決めるので数えない。
     # 読み取りレプリカとスナップショットからの復元は、暗号化を元から引き継ぐので数えない。
     # S3 の公開アクセスのブロックは 2023-04 以降に作るバケットで既定が有効なので、書いていないことは数えない（false と書いたものは上の段で並べる）
-    cfn_scan() { LC_ALL=C awk -v f="$1" '
+    cfn_scan() { LC_ALL=C awk -v f="$1" -v packed="${3:-0}" '
       function ind(s) { match(s, /^[ \t]*/); return RLENGTH }
       function out(star, n, s, why) { printf "  %s%s:%d:%s   ← %s\n", (star ? "★ " : ""), f, n, s, why }
       function val(s) { sub(/^[^:]*:[ \t]*/, "", s); gsub(/["\047,]/, "", s); sub(/[ \t]+$/, "", s); return s }
@@ -2464,6 +2495,9 @@ if [[ -n "$iac" ]]; then
           out(1, rl, rs, "MetadataOptions で HttpTokens を required にしていない。IMDSv1 が残りうる（既定は AMI とアカウントの設定）")
         rid = ""; ty = ""; eng = ""; sng = ""; delete seen
       }
+      # 1 行に詰めた JSON を分けた入力（packed）は、行の頭に元の行番号とタブが付いている。外して、元の行番号で出す
+      { ln = FNR }
+      packed { ln = $0; sub(/\t.*/, "", ln); ln += 0; sub(/^[^\t]*\t/, "") }
       # コメント（行頭の # と、YAML の行末の # 以降）を外す。JSON の文字列の中の # は残る（キーの判定には使わない）
       /^[ \t]*#/ || /^[ \t]*$/ { next }
       { s = $0; if (!json) sub(/[ \t]+#.*$/, "", s) }
@@ -2471,7 +2505,7 @@ if [[ -n "$iac" ]]; then
       json {
         # 文字列を空にしてから { } を数える（Fn::Sub の ${…} の { } を数えない）
         t = nostr(s); o = gsub(/\{/, "", t); c = gsub(/\}/, "", t)
-        if (resd && d == resd && s ~ /^[ \t]*"[^"]+"[ \t]*:/) { flush(); rid = s; rl = FNR; rs = $0; sub(/^[ \t]*"[^"]+"[ \t]*:/, "", s) }
+        if (resd && d == resd && s ~ /^[ \t]*"[^"]+"[ \t]*:/) { flush(); rid = s; rl = ln; rs = $0 (packed ? "   （1 行に詰めた JSON を分けて読んだ）" : ""); sub(/^[ \t]*"[^"]+"[ \t]*:/, "", s) }
         if (rid != "") {
           keys(s)
           if (s ~ /"Type"[ \t]*:/) { ty = s; sub(/.*"Type"[ \t]*:[ \t]*"/, "", ty); sub(/".*/, "", ty) }
@@ -2497,7 +2531,22 @@ if [[ -n "$iac" ]]; then
         if (s ~ /^[ \t]*Engine:/) eng = val(s)
         if (s ~ /^[ \t]*DBSubnetGroupName:/) sng = val(s)
       }
-      END { flush() }' "$1" 2>/dev/null; }
+      END { flush() }' "${2:-$1}" 2>/dev/null; }
+    # 資源を 1 行に詰めた JSON か（"Resources": { の後ろに資源が続く行、または資源の終わりの後ろに次の資源が続く行がある）
+    cfn_packed() { grep -qE '"Resources"[[:space:]]*:[[:space:]]*\{[[:space:]]*"[^"]+"[[:space:]]*:|\}[[:space:]]*,[[:space:]]*"[^"]+"[[:space:]]*:[[:space:]]*\{[[:space:]]*"Type"[[:space:]]*:[[:space:]]*"AWS::' "$1" 2>/dev/null; }
+    # 文字列の外の { と , の後ろ、} の手前で行を分け、元の行番号とタブを頭に付ける。文字列の中（Fn::Sub の ${…} など）は分けない
+    cfn_unpack() { LC_ALL=C awk '{
+        n = length($0); buf = ""; ins = 0
+        for (i = 1; i <= n; i++) {
+          ch = substr($0, i, 1)
+          if (ins) { buf = buf ch; if (ch == "\\") { i++; buf = buf substr($0, i, 1) } else if (ch == "\"") ins = 0; continue }
+          if (ch == "\"") { ins = 1; buf = buf ch; continue }
+          if (ch == "}") { if (buf ~ /[^ \t]/) print FNR "\t" buf; buf = ch; continue }
+          buf = buf ch
+          if (ch == "{" || ch == ",") { print FNR "\t" buf; buf = "" }
+        }
+        if (buf ~ /[^ \t]/) print FNR "\t" buf
+      }' "$1" 2>/dev/null; }
     echo "  --- クラウド資源: 資源ごとの設定（公開・暗号化・メタデータ・消失への備え。書いていない項目を含む）---"
     {
       {
@@ -2558,11 +2607,14 @@ if [[ -n "$iac" ]]; then
       done <<<"$CLOUD_FILES"
       } | lim 20
       # CloudFormation の資源の書いていない項目は、Terraform の分の件数の切り捨てで消えないよう別に数える
-      while IFS= read -r f; do [[ -n "$f" ]] && cfn_scan "$f"; done <<<"$CFN_FILES" | lim 15
+      while IFS= read -r f; do
+        [[ -n "$f" ]] || continue
+        if cfn_packed "$f"; then cfn_unpack "$f" | cfn_scan "$f" - 1; else cfn_scan "$f"; fi
+      done <<<"$CFN_FILES" | lim 15
     } | show
     echo "  ※ 開発用の環境なら、消失への備えは軽く扱ってよい。どの環境の定義かを確かめてから起票する"
     echo "  ※ 資源ごとに書いていない項目を探すのは、Terraform の AWS の DB とインスタンス・Azure と Google Cloud のストレージと DB の防火壁、"
-    echo "    CloudFormation の DB とインスタンス。CloudFormation は YAML と、改行して書いた JSON を読む（1 行に詰めた JSON は資源を区切れない）"
+    echo "    CloudFormation の DB とインスタンス。CloudFormation は YAML と JSON を読む（1 行に詰めた JSON は、行を分けてから読む）"
   fi
 
   if [[ -n "$HAS_TF" ]]; then

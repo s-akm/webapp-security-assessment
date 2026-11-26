@@ -483,6 +483,12 @@ else
     hr "2b. 送信ドメイン認証"
     DMARC=""; DMARC_AT=""
     r="$(up_find TXT '_dmarc.' '^v=DMARC1')"; DMARC_RC=$?
+    # 「無い」と言う前に、もう 1 回だけ引く。権威サーバーが複数あって内容がそろっていないと、問い合わせのたびに応答が変わる。
+    # 1 回の応答だけで「無」と書くと、設定があるのに無いと指摘してしまう。2 回目に見つかれば、応答が揺れていると添える
+    DMARC_FLAP=0
+    if [[ $DMARC_RC -eq 1 ]]; then
+      r2="$(up_find TXT '_dmarc.' '^v=DMARC1')" && { r="$r2"; DMARC_RC=0; DMARC_FLAP=1; }
+    fi
     if [[ $DMARC_RC -eq 0 ]]; then DMARC="${r#*$'\t'}"; DMARC="${DMARC% }"; DMARC_AT="${r%%$'\t'*}"; fi
 
     # SPF・配信用サブドメイン・DKIM は、URL のホスト名（www.… や app.…）ではなく組織のドメインで引く。
@@ -493,12 +499,20 @@ else
     else ORG="$DOMAIN"; ORG_WHY="頂点が分からないためホスト名のまま"; fi
     printf '  組織のドメイン: %s（%s）\n' "$ORG" "$ORG_WHY"
 
+    FLAP_WHY="権威サーバーの間で内容がそろっていない可能性がある。受信側には、無い応答が返ることがある。依頼者に、すべての権威サーバーの設定を確かめてもらう"
     spf_line() {  # spf_line <名前> <説明>
       local v
       if v="$(dq TXT "$1")"; then
         v="$(printf '%s\n' "$v" | tr -d '"' | grep -i '^v=spf1')"
         if [[ -n "$v" ]]; then printf '  [有] SPF（%s）: %s\n' "$2" "$v"
-        else printf '  [無] SPF（%s に SPF レコードが無い）\n' "$2"; fi
+        else
+          # 「無い」と言う前に、もう 1 回だけ引く（DMARC と同じ理由）
+          v="$(dq TXT "$1" | tr -d '"' | grep -i '^v=spf1')"
+          if [[ -n "$v" ]]; then
+            printf '  [有] SPF（%s）: %s\n' "$2" "$v"
+            printf '        → ★ 1 回目の応答には無く、引き直すとあった。応答が揺れている（%s）\n' "$FLAP_WHY"
+          else printf '  [無] SPF（%s に SPF レコードが無い）\n' "$2"; fi
+        fi
       else
         printf '  [?]  SPF（%s）: %s\n' "$2" "$NODNS"
       fi
@@ -516,6 +530,7 @@ else
       # 出力の時点で伏せる。末尾の注意書きだけでは、貼り付けたときに残る。
       printf '  [有] DMARC : %s\n' "$(printf '%s' "$DMARC" | sed -E 's/mailto:[^,;[:space:]]+/mailto:<伏字>/g')"
       [[ "$DMARC_AT" != "_dmarc.$DOMAIN" ]] && printf '        （%s で発見。親ドメインの設定が適用される）\n' "$DMARC_AT"
+      [[ $DMARC_FLAP -eq 1 ]] && printf '        → ★ 1 回目の応答には無く、引き直すとあった。応答が揺れている（%s）\n' "$FLAP_WHY"
       dp="$(dmarc_tag p "$DMARC")"; dsp="$(dmarc_tag sp "$DMARC")"; dnp="$(dmarc_tag np "$DMARC")"
       if [[ "$n_dmarc" -gt 1 ]]; then
         printf '        → ★ DMARC のレコードが %s 本ある。同じ名前に複数あると受信側はすべて捨てる（上位のドメインにあればそちらが使われる）\n' "$n_dmarc"

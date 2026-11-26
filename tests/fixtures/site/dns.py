@@ -32,6 +32,11 @@
   - partial.test 配下は、NS / A / AAAA / MX / SOA / TXT（apex と _dmarc）には答え、
     CAA・DS・配信用サブドメイン・DKIM には答えない（一部だけ応答が無い状態）
 
+応答が揺れる名前も模す（権威サーバーが複数あって内容がそろっていない構成と、CDN のように毎回アドレスが変わる構成）。
+
+  - flap.test の apex の TXT（SPF）と _dmarc.flap.test の TXT は、同じ名前への奇数回目の問い合わせには無く、偶数回目にはある
+  - flap.test の A は、問い合わせのたびに違うアドレスを返す
+
 標準ライブラリだけで、RFC 1035 の応答を組み立てる。TXT / MX / NS / A / CAA / DS / AAAA に答える。
 """
 import socket, struct, sys
@@ -78,8 +83,21 @@ def silent(qname, qtype):
             return True
     return False
 
+COUNT = {}   # (名前, 種別) -> その問い合わせを受けた回数（応答が揺れる名前のため）
+
 def answers(qname, qtype):
     q = qname.lower().rstrip(".")
+    if q == "flap.test" or q.endswith(".flap.test"):
+        n = COUNT[(q, qtype)] = COUNT.get((q, qtype), 0) + 1
+        if qtype == 16 and q == "flap.test":
+            return [rr(qname, 16, txt("google-site-verification=dummy"))] + ([rr(qname, 16, txt("v=spf1 include:_spf.example.invalid -all"))] if n % 2 == 0 else [])
+        if qtype == 16 and q == "_dmarc.flap.test":
+            return [rr(qname, 16, txt("v=DMARC1; p=quarantine"))] if n % 2 == 0 else []
+        if qtype == 1:
+            return [rr(qname, 1, bytes([127, 0, 0, n % 200 + 1]))]
+        if qtype == 2:
+            return [rr(qname, 2, enc_name("ns1.example.invalid")), rr(qname, 2, enc_name("ns2.example.invalid"))]
+        return []
     base = q
     for pre in ("_dmarc.", "send.", "resend._domainkey.", "mail."):
         if q.startswith(pre): base = q[len(pre):]

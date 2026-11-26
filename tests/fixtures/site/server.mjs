@@ -148,6 +148,32 @@ const PAGES = {
 </script>
 </body></html>`,
   }),
+  // 外部の同意管理サービスが、別のフレームに同意の画面を出す構成。ボタンは「設定」「拒否」「同意」の順に並ぶ。
+  // 同意を押すと、フレームが親へ知らせ、親が計測タグ（127.0.0.1）を読み込む。拒否では読み込まない
+  "/cmp-banner": () => ({
+    status: 200,
+    headers: { "content-type": "text/html; charset=utf-8" },
+    body: `<!doctype html><html lang="ja"><head><meta charset="utf-8"><title>CMP の画面</title></head><body>
+<h1>同意の画面を別のフレームに出す</h1>
+<iframe src="http://cmp.localhost:${port}/cmp-frame" width="480" height="120"></iframe>
+<script>
+  window.addEventListener("message", function (ev) {
+    if (ev.data === "granted") { const s = document.createElement("script"); s.src = "${THIRD("/tag.js")}"; document.head.appendChild(s); }
+  });
+</script>
+</body></html>`,
+  }),
+  "/cmp-frame": () => ({
+    status: 200,
+    headers: { "content-type": "text/html; charset=utf-8" },
+    body: `<!doctype html><html lang="ja"><head><meta charset="utf-8"></head><body>
+<button id="conf">Cookie の設定</button> <button id="no">拒否する</button> <button id="yes">すべて同意する</button>
+<script>
+  document.getElementById("yes").addEventListener("click", function () { parent.postMessage("granted", "*"); });
+  document.getElementById("no").addEventListener("click", function () { parent.postMessage("denied", "*"); });
+</script>
+</body></html>`,
+  }),
   "/cmp.js": () => ({
     status: 200,
     headers: { "content-type": "application/javascript" },
