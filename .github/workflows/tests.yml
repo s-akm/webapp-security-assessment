@@ -33,11 +33,13 @@ jobs:
       matrix:
         # macOS は評価者の標準の環境（bash 3.2、BSD の grep / sed）。Linux は GNU の道具と mawk
         os: [ubuntu-24.04, macos-15]
-        # 週 1 回の検査の検査は、変異を 8 つに分けて並べる。変異ごとに run.sh 全体を実行するので、1 つの分担の時間は
+        # 週 1 回の検査の検査は、変異を 16 に分けて並べる（2026-11-28 に 8 から増やした。変異が 550 件になり、8 つに分けると
+        # macOS の全部の分担と Linux の一部の分担が上限の 330 分で打ち切られ、定期実行が 5 週続けて完走していなかった）。
+        #変異ごとに run.sh 全体を実行するので、1 つの分担の時間は
         # 「変異の数 ÷ 分担の数 × run.sh 1 回」になる。2.25.0 の時点で macOS の run.sh は 1 回 4 分半ほどで、4 つに分けると
         # 1 つの分担が 5 時間を超え、上限（330 分）に近かった。手動の起動でも mutations を選べば同じ分担で実行する。
         # push などでは分担を作らない（0 は「自己監査を実行する」の意味）
-        shard: ${{ fromJSON((github.event_name == 'schedule' || inputs.mutations) && '[1, 2, 3, 4, 5, 6, 7, 8]' || '[0]') }}
+        shard: ${{ fromJSON((github.event_name == 'schedule' || inputs.mutations) && '[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]' || '[0]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: ${{ (github.event_name == 'schedule' || inputs.mutations) && 330 || 45 }}
     steps:
@@ -103,12 +105,12 @@ jobs:
         if: matrix.shard == 0
         run: ./tests/self-audit.sh
 
-      - name: 検査の検査（分担 ${{ matrix.shard }}/8）
+      - name: 検査の検査（分担 ${{ matrix.shard }}/16）
         if: matrix.shard != 0
         run: |
           # 段は bash -e で動く。代入が 0 以外で終わった時点で止まると、出力を出さずに終わり、どの変異が生きていないかが
           # 分からない（分担にした最初の実行で起きた）。|| で終了コードを受ける
-          st=0; out="$(./tests/mutations.sh --shard "${{ matrix.shard }}/8" 2>&1)" || st=$?
+          st=0; out="$(./tests/mutations.sh --shard "${{ matrix.shard }}/16" 2>&1)" || st=$?
           printf '%s\n' "$out"
           # 生きていない検査が 1 件でもあれば失敗にする
           # grep にはパイプで渡さない（出力先が /dev/null だと最初の一致で止まり、書き手が SIGPIPE で終わることがある）
