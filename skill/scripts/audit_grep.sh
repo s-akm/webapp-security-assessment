@@ -1187,7 +1187,7 @@ BRANCH='(pathname|rawPath|event\.path|routeKey|event\.resource)[[:space:]]*(===|
 # パスと処理の対を、表（オブジェクト・配列・Map）に並べてルーターの部品に渡す書き方。行の頭がパスの文字列（"GET /x" の形も含む）か
 # ^ で始まる正規表現で、その後ろに処理（名前・関数・オブジェクト）が続く行と、path・pattern・route の欄にパスか正規表現を書いた行を、表の行として並べる。
 # 値が文字列の対（転送先の表など）は数えない。処理は別の関数にあるので、行に認可の語が無くても ★ は付けない
-RTABLE='^[[:space:]]*[[{]?[[:space:]]*["'"'"'`]((GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|ALL|ANY)[[:space:]]+)?/[^"'"'"'`]*["'"'"'`][[:space:]]*[:,][[:space:]]*[[{(A-Za-z_$]'
+RTABLE='^[[:space:]]*[[{]?[[:space:]]*["'"'"'`]((GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|ALL|ANY)[[:space:]]+)?/([^^"'"'"'`][^"'"'"'`]*)?["'"'"'`][[:space:]]*[:,][[:space:]]*[[{(A-Za-z_$]'
 RTABLE="$RTABLE"'|^[[:space:]]*[[{]?[[:space:]]*/\^.*/[a-z]*[[:space:]]*,[[:space:]]*[[{(A-Za-z_$]'
 RTABLE="$RTABLE"'|(^|[{,[:space:]])(path|pattern|route|pathname)[[:space:]]*:[[:space:]]*(["'"'"'`]/|/\^|new[[:space:]]+(RegExp|URLPattern)\()'
 # 画面側のルーターやメニュー、開発用の転送の表は、サーバーの処理の表ではないので並べない

@@ -953,6 +953,8 @@ mutate "2i 節: 表の行にも ★ を付ける" "scripts/audit_grep.sh" "表�
   's = s.replace("if (tab) printf \"    %s:%d: %s%s\\n\", f, s, t, (ok ? \"\" : \"   ← 表の行。行に認可の語が無い（処理の関数の中を読む）\")\n              else printf", "printf", 1)'
 mutate "2i 節: 画面側の表を除かない" "scripts/audit_grep.sh" "画面側のメニューの表を並べない" \
   's = s.replace("if (tab && (j in isk)) skip = 1", "", 1)'
+mutate "2i 節: 文字列に書いた正規表現のキーも表の行に数える" "scripts/audit_grep.sh" "文字列に書いた正規表現をキーにした設定の行を、表の行として並べない" \
+  's = s.replace("+)?/([^^", "+)?/([^", 1)'
 mutate "2i 節: 表を別のファイルから探さない" "scripts/audit_grep.sh" "pattern の欄に正規表現を書いた行を表の行として並べる" \
   's = s.replace("$NF >= 2 { sub(", "0 { sub(", 1)'
 mutate "browser_probe: 引数が無くても同意のボタンを押す" "scripts/browser_probe.mjs" "--after-consent を付けなければ同意のボタンを押さない" \

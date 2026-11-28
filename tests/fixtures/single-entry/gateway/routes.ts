@@ -17,3 +17,8 @@ export const menu = [
   { path: '/orders', label: '注文' },
   { path: '/members', label: 'メンバー' },
 ];
+
+// 文字列に書いた正規表現をキーにした、道具の設定の表（経路ではない）
+export const spacingRules = {
+  '/^(margin|padding|gap)/': ['/(px|rem)$/'],
+};

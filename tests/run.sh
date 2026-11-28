@@ -3352,6 +3352,7 @@ absent   "audit_grep[2i]: 表の行に ★ を付けない" "★ gateway/routes.
 absent   "audit_grep[2i]: 認可の語のある表の行に、認可が無い旨を付けない" "requireSession(listOrders),   ←" "$S2I"
 contains "audit_grep[2i]: 正規表現と処理の対を表の行として並べる" "gateway/routes.ts:12:" "$S2I"
 contains "audit_grep[2i]: pattern の欄に正規表現を書いた行を表の行として並べる" "gateway/routes.ts:13:" "$S2I"
+absent   "audit_grep[2i]: 文字列に書いた正規表現をキーにした設定の行を、表の行として並べない" "gateway/routes.ts:23:" "$S2I"
 absent   "audit_grep[2i]: 値が文字列の対（転送先の表）を並べない" "gateway/routes.ts:8:" "$S2I"
 absent   "audit_grep[2i]: 画面側のメニューの表を並べない" "label" "$S2I"
 
